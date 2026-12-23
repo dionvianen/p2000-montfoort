@@ -1,0 +1,74 @@
+
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2000 Montfoort</title>
+<style>
+body{margin:0;padding:16px;background:#0b1118;color:#eef4fa;font-family:Arial,sans-serif}
+h2{margin:5px 0;color:#fff}
+.sub{color:#91a2b5;font-size:12px;margin-bottom:18px}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}
+button{background:#203246;color:white;border:1px solid #34495e;padding:10px;border-radius:9px}
+button.active{background:#38658b}
+.item{background:#152230;border:1px solid #293b4d;border-radius:12px;padding:13px;margin:9px 0}
+.time{color:#91a2b5;font-size:12px}
+.msg{font-weight:bold;margin:8px 0}
+.tag{color:#ff7777;font-size:12px}
+#status{color:#91a2b5;font-size:12px}
+</style>
+</head>
+<body>
+<h2>🚨 P2000 Montfoort</h2>
+<div class="sub">Live meldingen hulpdiensten</div>
+<nav>
+<button class="active" onclick="filter('Alles',this)">Alles</button>
+<button onclick="filter('Brandweer',this)">🚒 Brandweer</button>
+<button onclick="filter('Ambulance',this)">🚑 Ambulance</button>
+<button onclick="filter('Politie',this)">🚓 Politie</button>
+</nav>
+<div id="status">Meldingen ophalen...</div>
+<div id="meldingen"></div>
+<script>
+const api='https://p2000.network/api/p2000-messages?filter%5Bcity%5D=Montfoort&per_page=30';
+let data=[], keuze='Alles';
+function filter(v,b){
+ keuze=v;
+ document.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
+ b.classList.add('active');
+ toon();
+}
+function toon(){
+ let lijst=data.filter(m=>{
+ let d=String(m.discipline||m.service||m.dienst||'');
+ return keuze==='Alles'||d.toLowerCase().includes(keuze.toLowerCase());
+ });
+ document.getElementById('meldingen').innerHTML=lijst.map(m=>{
+ let dienst=m.discipline||m.service||m.dienst||'P2000';
+ if(typeof dienst==='object')dienst=dienst.name||'P2000';
+ let bericht=m.readable_message||m.message_readable||m.description||m.message||m.title||'Melding';
+ let tijd=m.created_at||m.timestamp||m.time||m.sended||'';
+ let datum=new Date(tijd);
+ let tijdtekst=isNaN(datum)?tijd:datum.toLocaleString('nl-NL');
+ let prio=m.priority||m.prio||'';
+ return `<div class="item"><div class="tag">${dienst} ${prio}</div><div class="msg">${bericht}</div><div class="time">${tijdtekst}</div></div>`;
+ }).join('')||'<p>Geen meldingen gevonden.</p>';
+}
+async function ophalen(){
+ try{
+ let r=await fetch(api);
+ if(!r.ok)throw Error('API fout');
+ let j=await r.json();
+ data=Array.isArray(j)?j:(j.data||[]);
+ toon();
+ document.getElementById('status').textContent='● LIVE · Bijgewerkt '+new Date().toLocaleTimeString('nl-NL');
+ }catch(e){
+ document.getElementById('status').textContent='Meldingen tijdelijk niet beschikbaar';
+ }
+}
+ophalen();
+setInterval(ophalen,30000);
+</script>
+</body>
+</html>
