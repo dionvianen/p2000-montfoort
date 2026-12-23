@@ -4,71 +4,220 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>P2000 Montfoort</title>
 <style>
-body{margin:0;padding:16px;background:#0b1118;color:#eef4fa;font-family:Arial,sans-serif}
-h2{margin:5px 0;color:#fff}
-.sub{color:#91a2b5;font-size:12px;margin-bottom:18px}
-nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}
-button{background:#203246;color:white;border:1px solid #34495e;padding:10px;border-radius:9px}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;background:#0b1118;color:#eef4fa;font:14px/1.45 system-ui,Arial,sans-serif}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+button{background:#203246;color:white;border:1px solid #34495e;padding:10px 12px;border-radius:9px;font-weight:600}
 button.active{background:#38658b}
-.item{background:#152230;border:1px solid #293b4d;border-radius:12px;padding:13px;margin:9px 0}
-.time{color:#91a2b5;font-size:12px}
-.msg{font-weight:bold;margin:8px 0}
-.tag{color:#ff7777;font-size:12px}
-#status{color:#91a2b5;font-size:12px}
+#status{display:flex;justify-content:space-between;gap:8px;color:#91a2b5;font-size:11px;padding:5px 2px 10px}
+.item{background:#172635;border:1px solid #293b4d;border-radius:13px;padding:14px;margin:9px 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:750;padding:5px 8px;border-radius:6px;background:#263b50}
+.p1{background:#51262b;color:#ffb6b9}
+.p2{background:#4b3822;color:#ffd29b}
+.time{color:#c1cfdd;font-size:12px;font-variant-numeric:tabular-nums}
+.msg{font-size:14px;font-weight:650;margin:10px 0;overflow-wrap:anywhere}
+.location{font-size:12px;color:#aab9c8;margin-bottom:9px}
+.units{border-top:1px solid #2a3b4c;padding-top:9px;margin-top:8px}
+.units-title{font-size:11px;color:#a9bbcc;font-weight:750;margin-bottom:7px}
+.unit{display:inline-block;font-size:11px;color:#d5e4f2;background:#223447;border:1px solid #34495e;border-radius:6px;padding:5px 7px;margin:2px}
+.empty,.error{background:#152230;border:1px solid #293b4d;border-radius:12px;padding:20px;text-align:center;color:#91a2b5}
+footer{color:#718397;font-size:10px;text-align:center;padding:15px 4px}
 </style>
 </head>
 <body>
-<h2>🚨 P2000 Montfoort</h2>
-<div class="sub">Live meldingen hulpdiensten</div>
+
 <nav>
-<button class="active" onclick="filter('Alles',this)">Alles</button>
-<button onclick="filter('Brandweer',this)">🚒 Brandweer</button>
-<button onclick="filter('Ambulance',this)">🚑 Ambulance</button>
-<button onclick="filter('Politie',this)">🚓 Politie</button>
+<button class="active" data-filter="Alles">Alles</button>
+<button data-filter="Brandweer">🚒 Brandweer</button>
+<button data-filter="Ambulance">🚑 Ambulance</button>
+<button data-filter="Politie">🚓 Politie</button>
 </nav>
-<div id="status">Meldingen ophalen...</div>
-<div id="meldingen"></div>
+
+<div id="status">
+<span>Meldingen ophalen...</span>
+<span></span>
+</div>
+
+<section id="meldingen">
+<div class="empty">Laatste meldingen worden geladen...</div>
+</section>
+
+<footer>Openbare P2000-meldingen · automatisch bijgewerkt</footer>
+
 <script>
-const api='https://p2000.network/api/p2000-messages?filter%5Bcity%5D=Montfoort&per_page=30';
-let data=[], keuze='Alles';
-function filter(v,b){
- keuze=v;
- document.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
- b.classList.add('active');
- toon();
+const API='https://p2000.network/api/p2000-messages?filter%5Bcity%5D=Montfoort&per_page=30&include=capcodes';
+
+let data=[];
+let selected='Alles';
+
+const $=s=>document.querySelector(s);
+
+function esc(v){
+ return String(v??'').replace(/[&<>"']/g,c=>({
+ '&':'&amp;',
+ '<':'&lt;',
+ '>':'&gt;',
+ '"':'&quot;',
+ "'":'&#39;'
+ }[c]));
 }
-function toon(){
- let lijst=data.filter(m=>{
- let d=String(m.discipline||m.service||m.dienst||'');
- return keuze==='Alles'||d.toLowerCase().includes(keuze.toLowerCase());
+
+function get(o,keys){
+ for(const k of keys){
+  if(o&&o[k]!=null&&o[k]!=='')return o[k];
+ }
+ return '';
+}
+
+function discipline(m){
+ let d=get(m,['discipline','service','dienst']);
+ if(typeof d==='object')d=d.name||'';
+ return String(d||'Onbekend');
+}
+
+function getUnits(m){
+ let c=get(m,['capcodes','units','alerted_units','gealarmeerde_eenheden']);
+ if(!Array.isArray(c))return [];
+
+ return [...new Set(c.map(x=>{
+  if(typeof x==='string'||typeof x==='number')return String(x);
+  if(!x||typeof x!=='object')return '';
+  return get(x,[
+   'name','label','description','unit',
+   'vehicle','callsign','capcode','code','number'
+  ])||'';
+ }).filter(Boolean))];
+}
+
+function formatDate(v){
+ if(!v)return 'Tijdstip onbekend';
+
+ let d=new Date(v);
+
+ if(isNaN(d))return String(v);
+
+ return d.toLocaleString('nl-NL',{
+  day:'2-digit',
+  month:'2-digit',
+  year:'numeric',
+  hour:'2-digit',
+  minute:'2-digit',
+  second:'2-digit'
  });
- document.getElementById('meldingen').innerHTML=lijst.map(m=>{
- let dienst=m.discipline||m.service||m.dienst||'P2000';
- if(typeof dienst==='object')dienst=dienst.name||'P2000';
- let bericht=m.readable_message||m.message_readable||m.description||m.message||m.title||'Melding';
- let tijd=m.created_at||m.timestamp||m.time||m.sended||'';
- let datum=new Date(tijd);
- let tijdtekst=isNaN(datum)?tijd:datum.toLocaleString('nl-NL');
- let prio=m.priority||m.prio||'';
- return `<div class="item"><div class="tag">${dienst} ${prio}</div><div class="msg">${bericht}</div><div class="time">${tijdtekst}</div></div>`;
- }).join('')||'<p>Geen meldingen gevonden.</p>';
 }
-async function ophalen(){
+
+function render(){
+ let rows=data.filter(m=>
+  selected==='Alles'||
+  discipline(m).toLowerCase()===selected.toLowerCase()
+ );
+
+ $('#status').innerHTML=
+ `<span>${rows.length} meldingen</span><span>Verversing elke 30 sec.</span>`;
+
+ if(!rows.length){
+  $('#meldingen').innerHTML=
+  '<div class="empty">Geen meldingen gevonden voor deze selectie.</div>';
+  return;
+ }
+
+ $('#meldingen').innerHTML=rows.map(m=>{
+  let d=discipline(m);
+  let p=String(get(m,['priority','prio'])||'').trim();
+
+  let priority=/^(1|P1|A1)$/i.test(p)?'P1':
+  (/^(2|P2|A2)$/i.test(p)?'P2':p);
+
+  let pc=priority==='P1'?'p1':priority==='P2'?'p2':'';
+
+  let message=get(m,[
+   'readable_message','message_readable',
+   'message','description','title'
+  ])||'Melding ontvangen';
+
+  let place=get(m,['location','address','place','city']);
+
+  let units=getUnits(m);
+
+  let stamp=get(m,[
+   'message_date','created_at','timestamp','time','sended'
+  ]);
+
+  return `
+  <article class="item">
+   <div class="top">
+    <div class="tags">
+     <span class="tag">${esc(d)}</span>
+     ${priority?`<span class="tag ${pc}">${esc(priority)}</span>`:''}
+    </div>
+    <span class="time">${esc(formatDate(stamp))}</span>
+   </div>
+
+   <div class="msg">${esc(message)}</div>
+
+   ${place?`<div class="location">📍 ${esc(place)}</div>`:''}
+
+   <div class="units">
+    <div class="units-title">Gealarmeerde eenheden / capcodes</div>
+    <div>
+     ${units.length?
+      units.map(u=>`<span class="unit">${esc(u)}</span>`).join(''):
+      '<span class="unit">Geen eenheden beschikbaar</span>'}
+    </div>
+   </div>
+  </article>`;
+ }).join('');
+}
+
+async function load(){
  try{
- let r=await fetch(api);
- if(!r.ok)throw Error('API fout');
- let j=await r.json();
- data=Array.isArray(j)?j:(j.data||[]);
- toon();
- document.getElementById('status').textContent='● LIVE · Bijgewerkt '+new Date().toLocaleTimeString('nl-NL');
+  let r=await fetch(API,{cache:'no-store'});
+
+  if(!r.ok)throw Error('API fout');
+
+  let j=await r.json();
+
+  data=Array.isArray(j.data)?j.data:
+       (Array.isArray(j)?j:[]);
+
+  render();
+
+  $('#status').lastElementChild.textContent=
+  'Bijgewerkt '+new Date().toLocaleTimeString('nl-NL',{
+   hour:'2-digit',
+   minute:'2-digit'
+  });
+
  }catch(e){
- document.getElementById('status').textContent='Meldingen tijdelijk niet beschikbaar';
+  if(!data.length){
+   $('#meldingen').innerHTML=
+   '<div class="error">Meldingen konden niet worden opgehaald. Probeer het later opnieuw.</div>';
+  }
+
+  $('#status').firstElementChild.textContent=
+  'Verbinding niet beschikbaar';
  }
 }
-ophalen();
-setInterval(ophalen,30000);
+
+document.querySelectorAll('button[data-filter]').forEach(b=>{
+ b.addEventListener('click',()=>{
+  selected=b.dataset.filter;
+
+  document.querySelectorAll('button').forEach(x=>
+   x.classList.toggle('active',x===b)
+  );
+
+  render();
+ });
+});
+
+load();
+setInterval(load,30000);
 </script>
 </body>
 </html>
